@@ -1,0 +1,50 @@
+// Prisma schema for music-bot
+// Production provider: postgresql (Neon free tier / Render Postgres).
+// datasource url is read from DATABASE_URL env var.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Track {
+  id             String         @id @default(cuid())
+  tgFileId       String         @unique // Telegram file_id
+  tgFileUniqueId String         @unique
+  title          String // extracted from audio metadata or filename
+  artist         String? // extracted or null
+  duration       Int // seconds
+  fileSize       Int // bytes
+  mimeType       String // "audio/mpeg"
+  createdAt      DateTime       @default(now())
+  playlists      PlaylistTrack[]
+
+  @@index([createdAt])
+}
+
+model Playlist {
+  id        String          @id @default(cuid())
+  name      String
+  coverSeed Int             @default(0) // for gradient selection
+  createdAt DateTime        @default(now())
+  tracks    PlaylistTrack[]
+
+  @@index([createdAt])
+}
+
+model PlaylistTrack {
+  id         String   @id @default(cuid())
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  playlistId String
+  track      Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  trackId    String
+  position   Int // order in playlist
+  createdAt  DateTime @default(now())
+
+  @@unique([playlistId, trackId])
+  @@index([playlistId, position])
+}

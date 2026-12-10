@@ -1,0 +1,38 @@
+# dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# next.js
+.next/
+out/
+build/
+next-env.d.ts
+
+# production
+dist/
+
+# env
+.env
+.env.local
+.env*.local
+
+# prisma generated client (regenerated on install/build)
+prisma/generated/
+
+# logs
+*.log
+logs/
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# bun
+bun.lockb
+
+# misc
+.cache/
+coverage/
