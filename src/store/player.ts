@@ -72,6 +72,12 @@ interface PlayerState {
 }
 
 function streamUrl(id: string) {
+  // Howler.js creates an <audio> element which cannot send custom headers.
+  // The /api/tracks/[id]/stream endpoint therefore accepts initData from a
+  // ?init=... query parameter as well as the X-Telegram-Init-Data header.
+  if (typeof window !== "undefined" && window.Telegram?.WebApp?.initData) {
+    return `/api/tracks/${id}/stream?init=${encodeURIComponent(window.Telegram.WebApp.initData)}`;
+  }
   return `/api/tracks/${id}/stream`;
 }
 

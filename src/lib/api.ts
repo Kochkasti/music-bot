@@ -116,3 +116,43 @@ export async function removeTrackFromPlaylist(
     { method: "DELETE" },
   );
 }
+
+/**
+ * GET /api/playlists — fetch all playlists (for the "add to playlist" picker).
+ * Returns `{ playlists, error }`.
+ */
+export async function fetchPlaylists(): Promise<{
+  playlists: { id: string; name: string }[];
+  error: string | null;
+}> {
+  const headers = new Headers();
+  const initData = getInitData();
+  if (initData) headers.set("X-Telegram-Init-Data", initData);
+  const res = await fetch("/api/playlists", { headers });
+  const data = (await res.json().catch(() => ({}))) as {
+    playlists?: { id: string; name: string }[];
+    error?: string;
+  };
+  if (!res.ok) {
+    return { playlists: [], error: data.error ?? "fetch_failed" };
+  }
+  return { playlists: data.playlists ?? [], error: data.error ?? null };
+}
+
+/**
+ * POST /api/playlists/:id/tracks — append a track to a playlist.
+ * Idempotent: if the track is already in the playlist, returns success.
+ */
+export async function addTrackToPlaylist(
+  playlistId: string,
+  trackId: string,
+): Promise<void> {
+  await apiFetch(
+    `/api/playlists/${encodeURIComponent(playlistId)}/tracks`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trackId }),
+    },
+  );
+}

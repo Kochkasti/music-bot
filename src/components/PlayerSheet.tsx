@@ -2,10 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, ListMinus, MoreVertical, Pause, Play, SkipBack, SkipForward, Trash2 } from "lucide-react";
+import { ChevronLeft, ListMinus, ListPlus, MoreVertical, Pause, Play, SkipBack, SkipForward, Trash2 } from "lucide-react";
 import { gradientForTrack } from "@/lib/cover";
 import { formatTime } from "@/lib/audio-meta";
-import { deleteTrack, removeTrackFromPlaylist, ApiError } from "@/lib/api";
+import {
+  addTrackToPlaylist,
+  deleteTrack,
+  fetchPlaylists,
+  removeTrackFromPlaylist,
+  ApiError,
+} from "@/lib/api";
 import { usePlayer } from "@/store/player";
 import { toast } from "@/store/ui";
 
@@ -31,6 +37,12 @@ export function PlayerSheet() {
 
   // 3-dots menu state.
   const [menuOpen, setMenuOpen] = useState(false);
+  // When true, the menu shows a list of playlists to pick from (for "add to playlist").
+  const [pickerMode, setPickerMode] = useState(false);
+  const [playlists, setPlaylists] = useState<{ id: string; name: string }[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
+  // Playlist id we're currently adding to (for per-row spinner).
+  const [addingId, setAddingId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -72,11 +84,11 @@ export function PlayerSheet() {
         menuRef.current && !menuRef.current.contains(t) &&
         menuButtonRef.current && !menuButtonRef.current.contains(t)
       ) {
-        setMenuOpen(false);
+        closeMenu();
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key === "Escape") closeMenu();
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -88,8 +100,14 @@ export function PlayerSheet() {
 
   if (!currentTrack) return null;
 
-  const closePlayerAndReset = () => {
+  const closeMenu = () => {
     setMenuOpen(false);
+    setPickerMode(false);
+    setAddingId(null);
+  };
+
+  const closePlayerAndReset = () => {
+    closeMenu();
     reset();
   };
 
@@ -99,7 +117,7 @@ export function PlayerSheet() {
       `Удалить «${currentTrack.title}» из плейлиста? Трек останется в библиотеке.`,
     );
     if (!ok) {
-      setMenuOpen(false);
+      closeMenu();
       return;
     }
     try {
@@ -111,7 +129,7 @@ export function PlayerSheet() {
       const msg =
         e instanceof ApiError || e instanceof Error ? e.message : "unknown";
       toast.error(`Не удалось удалить: ${msg}`);
-      setMenuOpen(false);
+      closeMenu();
     }
   };
 
@@ -121,7 +139,7 @@ export function PlayerSheet() {
       `Удалить «${currentTrack.title}» из библиотеки? Трек пропадёт из всех плейлистов.`,
     );
     if (!ok) {
-      setMenuOpen(false);
+      closeMenu();
       return;
     }
     try {
@@ -133,7 +151,47 @@ export function PlayerSheet() {
       const msg =
         e instanceof ApiError || e instanceof Error ? e.message : "unknown";
       toast.error(`Не удалось удалить: ${msg}`);
-      setMenuOpen(false);
+      closeMenu();
+    }
+  };
+
+  // Open the "add to playlist" sub-menu: fetch all playlists, then show them.
+  const handleOpenPicker = async () => {
+    setPickerMode(true);
+    setPickerLoading(true);
+    try {
+      const { playlists: list, error } = await fetchPlaylists();
+      if (error) {
+        toast.error("Не удалось загрузить плейлисты");
+        closeMenu();
+        return;
+      }
+      setPlaylists(list);
+    } catch {
+      toast.error("Не удалось загрузить плейлисты");
+      closeMenu();
+      return;
+    } finally {
+      setPickerLoading(false);
+    }
+  };
+
+  // Add the current track to the chosen playlist. Idempotent on the server side,
+  // so adding the same track twice is a no-op.
+  const handleAddToPlaylist = async (playlistId: string, name: string) => {
+    if (!currentTrack) return;
+    setAddingId(playlistId);
+    try {
+      await addTrackToPlaylist(playlistId, currentTrack.id);
+      toast.success(`Добавлено в «${name}»`);
+      bumpRefresh();
+      closeMenu();
+    } catch (e) {
+      const msg =
+        e instanceof ApiError || e instanceof Error ? e.message : "unknown";
+      toast.error(`Не удалось добавить: ${msg}`);
+    } finally {
+      setAddingId(null);
     }
   };
 
@@ -201,28 +259,84 @@ export function PlayerSheet() {
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.92, y: -4 }}
                   transition={{ duration: 0.14, ease: "easeOut" }}
-                  className="absolute right-0 top-11 z-10 w-56 overflow-hidden rounded-xl border border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.6)]"
-                  style={{ background: "rgba(0,0,0,0.88)" }}
+                  className="absolute right-0 top-11 z-10 w-64 max-h-96 overflow-y-auto rounded-xl border border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.6)]"
+                  style={{ background: "rgba(0,0,0,0.92)" }}
                 >
-                  {currentPlaylistId ? (
-                    <button
-                      onClick={handleRemoveFromPlaylist}
-                      role="menuitem"
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left text-[14px] text-white active:bg-white/10"
-                    >
-                      <ListMinus className="h-4 w-4 shrink-0" />
-                      Удалить из плейлиста
-                    </button>
-                  ) : null}
-                  <button
-                    onClick={handleDeleteTrack}
-                    role="menuitem"
-                    className="flex w-full items-center gap-3 border-t border-white/5 px-4 py-3 text-left text-[14px] text-white active:bg-white/10"
-                    style={{ color: "#fca5a5" }}
-                  >
-                    <Trash2 className="h-4 w-4 shrink-0" />
-                    Удалить трек из библиотеки
-                  </button>
+                  {pickerMode ? (
+                    <>
+                      {/* Picker header with back button */}
+                      <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2.5">
+                        <button
+                          onClick={() => setPickerMode(false)}
+                          className="flex h-7 w-7 items-center justify-center rounded-full text-white active:bg-white/10"
+                          aria-label="Назад"
+                        >
+                          <ChevronLeft className="h-5 w-5" />
+                        </button>
+                        <span className="text-[13px] font-semibold text-white">
+                          Добавить в плейлист
+                        </span>
+                      </div>
+
+                      {pickerLoading ? (
+                        <div className="flex items-center justify-center px-4 py-6 text-[13px] text-white/60">
+                          <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                          <span className="ml-2">Загрузка…</span>
+                        </div>
+                      ) : playlists.length === 0 ? (
+                        <div className="px-4 py-4 text-[13px] text-white/60">
+                          Нет плейлистов. Создай первый на экране «Плейлисты».
+                        </div>
+                      ) : (
+                        playlists.map((p) => (
+                          <button
+                            key={p.id}
+                            onClick={() => handleAddToPlaylist(p.id, p.name)}
+                            role="menuitem"
+                            className="flex w-full items-center gap-3 border-b border-white/5 px-4 py-3 text-left text-[14px] text-white active:bg-white/10 last:border-b-0"
+                          >
+                            {addingId === p.id ? (
+                              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                            ) : (
+                              <ListPlus className="h-4 w-4 shrink-0 text-white/60" />
+                            )}
+                            <span className="truncate">{p.name}</span>
+                          </button>
+                        ))
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {/* Main menu */}
+                      <button
+                        onClick={handleOpenPicker}
+                        role="menuitem"
+                        className="flex w-full items-center gap-3 px-4 py-3 text-left text-[14px] text-white active:bg-white/10"
+                      >
+                        <ListPlus className="h-4 w-4 shrink-0" />
+                        Добавить трек в плейлист
+                      </button>
+                      {currentPlaylistId ? (
+                        <button
+                          onClick={handleRemoveFromPlaylist}
+                          role="menuitem"
+                          className="flex w-full items-center gap-3 border-t border-white/5 px-4 py-3 text-left text-[14px] text-white active:bg-white/10"
+                        >
+                          <ListMinus className="h-4 w-4 shrink-0" />
+                          Удалить из плейлиста
+                        </button>
+                      ) : null}
+                      <button
+                        onClick={handleDeleteTrack}
+                        role="menuitem"
+                        className="flex w-full items-center gap-3 border-t border-white/5 px-4 py-3 text-left text-[14px] text-white active:bg-white/10"
+                        style={{ color: "#fca5a5" }}
+                      >
+                        <Trash2 className="h-4 w-4 shrink-0" />
+                        Удалить трек из библиотеки
+                      </button>
+                    </>
+                  )}
                 </motion.div>
               ) : null}
             </AnimatePresence>
